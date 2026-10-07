@@ -18,6 +18,7 @@ describe('parseEnv', () => {
       ...CONSTANTS,
       MONGODB_URI: 'mongodb://localhost:27017',
       TRUST_PROXY: 0,
+      CORS_ORIGINS: [],
     });
   });
 
@@ -242,6 +243,71 @@ describe('parseEnv', () => {
     });
 
     expect(config).not.toHaveProperty('ADMIN_API_KEY');
+  });
+});
+
+describe('parseEnv CORS_ORIGINS', () => {
+  const base = { MONGODB_URI: 'mongodb://localhost:27017' };
+
+  function issuesFor(corsOrigins: string) {
+    try {
+      parseEnv({ ...base, CORS_ORIGINS: corsOrigins });
+    } catch (error) {
+      expect(error).toBeInstanceOf(EnvValidationError);
+      return (error as EnvValidationError).issues;
+    }
+    return expect.unreachable('parseEnv should have thrown');
+  }
+
+  it('defaults to an empty list when absent', () => {
+    expect(parseEnv(base).CORS_ORIGINS).toEqual([]);
+  });
+
+  it('treats an empty or blank value as an empty list', () => {
+    expect(parseEnv({ ...base, CORS_ORIGINS: '' }).CORS_ORIGINS).toEqual([]);
+    expect(parseEnv({ ...base, CORS_ORIGINS: ' , ,' }).CORS_ORIGINS).toEqual([]);
+  });
+
+  it('keeps several origins in order and trims the whitespace around each', () => {
+    const config = parseEnv({
+      ...base,
+      CORS_ORIGINS: ' http://localhost:5173 ,https://app.example.com',
+    });
+
+    expect(config.CORS_ORIGINS).toEqual(['http://localhost:5173', 'https://app.example.com']);
+  });
+
+  it('exposes the list as a frozen array', () => {
+    const config = parseEnv({ ...base, CORS_ORIGINS: 'http://localhost:5173' });
+
+    expect(Object.isFrozen(config.CORS_ORIGINS)).toBe(true);
+  });
+
+  it.each([
+    ['a trailing slash', 'https://app.example.com/'],
+    ['a path', 'https://app.example.com/app'],
+    ['a query string', 'https://app.example.com?x=1'],
+    ['a missing scheme', 'app.example.com'],
+    ['a default port that the browser omits', 'https://app.example.com:443'],
+  ])('rejects an entry with %s', (_label, entry) => {
+    const issues = issuesFor(entry);
+
+    expect(issues.map((issue) => issue.variable)).toEqual(['CORS_ORIGINS.0']);
+  });
+
+  it('rejects the wildcard with a dedicated reason', () => {
+    const issues = issuesFor('*');
+
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.variable).toBe('CORS_ORIGINS.0');
+    expect(issues[0]?.reason).toContain('wildcard');
+  });
+
+  it('identifies the position of the offending entry without echoing its value', () => {
+    const issues = issuesFor('http://localhost:5173,https://secret-host.example/oops');
+
+    expect(issues.map((issue) => issue.variable)).toEqual(['CORS_ORIGINS.1']);
+    expect(JSON.stringify(issues)).not.toContain('secret-host');
   });
 });
 

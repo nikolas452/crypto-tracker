@@ -18,6 +18,38 @@ import type { LogLevel, NodeEnv } from './constants.js';
 
 const PINO_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 
+/**
+ * Una entrada de `CORS_ORIGINS`: un origen "pelado" (esquema, host y puerto
+ * opcional; sin path, query ni `/` final). El navegador compara el header
+ * `Origin` byte a byte, así que no se normaliza: una entrada que difiere de su
+ * forma canónica es un error de configuración y se rechaza en el arranque.
+ */
+const corsOriginSchema = z.string().check((ctx) => {
+  const entry = ctx.value;
+  if (entry === '*') {
+    ctx.issues.push({
+      code: 'custom',
+      message: "the wildcard '*' is not allowed; list each origin explicitly",
+      input: entry,
+    });
+    return;
+  }
+  let canonical: string | undefined;
+  try {
+    canonical = new URL(entry).origin;
+  } catch {
+    canonical = undefined;
+  }
+  if (canonical !== entry) {
+    ctx.issues.push({
+      code: 'custom',
+      message:
+        'must be a bare origin: scheme, host and optional port, with no path, query or trailing slash',
+      input: entry,
+    });
+  }
+});
+
 const envSchema = z
   .object({
     // --- secretos (siempre vienen de .env) ---
@@ -68,6 +100,21 @@ const envSchema = z
     // proxy"). Su default (0 fuera de producción, 1 en producción) depende de
     // NODE_ENV, por eso se resuelve en `parseEnv`, no acá.
     TRUST_PROXY: z.coerce.number().int().min(0).optional(),
+    // Lista de orígenes (separados por comas) a los que se les permite llamar
+    // a la API desde un navegador (CORS). Ausente o vacía significa "CORS
+    // deshabilitado": no se emite ningún header. Cada entrada se valida por
+    // separado y el error identifica su posición (`CORS_ORIGINS.1`), nunca su
+    // valor, igual que el resto de las variables.
+    CORS_ORIGINS: z
+      .string()
+      .optional()
+      .transform((raw) =>
+        (raw ?? '')
+          .split(',')
+          .map((entry) => entry.trim())
+          .filter((entry) => entry.length > 0),
+      )
+      .pipe(z.array(corsOriginSchema)),
   });
 
 /** Ensancha los literales de `as const` (3000 -> number, 'x' -> string, false -> boolean). */
@@ -88,6 +135,7 @@ export type Config = Readonly<
     NODE_ENV: NodeEnv;
     LOG_LEVEL: LogLevel;
     TRUST_PROXY: number;
+    CORS_ORIGINS: readonly string[];
     FIREBASE_AUTH_EMULATOR_HOST?: string;
   } & Pick<
       ValidatedEnv,
@@ -154,6 +202,7 @@ export function parseEnv(source: Record<string, string | undefined>): Config {
     LOG_LEVEL: validated.LOG_LEVEL ?? CONSTANTS.LOG_LEVEL,
     // El default de TRUST_PROXY depende de NODE_ENV, ya resuelto arriba.
     TRUST_PROXY: validated.TRUST_PROXY ?? (nodeEnv === 'production' ? 1 : 0),
+    CORS_ORIGINS: Object.freeze(validated.CORS_ORIGINS ?? []),
   } as Config);
 }
 

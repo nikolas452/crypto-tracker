@@ -46,7 +46,7 @@
 ## 6. Production HTTP security (production-http-security)
 
 - [ ] 6.1 Enable HSTS through `helmet` in production.
-- [ ] 6.2 Confirm CORS remains disabled and that both rate limiters stay active.
+- [ ] 6.2 Confirm that both rate limiters stay active.
 - [ ] 6.3 Confirm error responses carry no stack trace in production.
 - [ ] 6.4 Implement `GET /api/v1/admin/debug/ip` returning `req.ip` and `req.ips`, guarded by `requireAuth({ checkRevoked: true })` + `requireRole('admin')`.
 - [ ] 6.5 Verify **E7-9**: calling the diagnostic through the platform proxy returns the caller's public address, not the proxy's.

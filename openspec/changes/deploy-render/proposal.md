@@ -33,7 +33,7 @@ A consequence worth recording: with no process connecting continuously, the Atla
 - Add the MongoDB Atlas M0 setup: a least-privilege database user scoped to the single application database, network access rules with their trade-off documented, a connection URI with `retryWrites=true&w=majority`, an explicit `maxPoolSize`, and verification that the free cluster actually supports time-series collections and transactions.
 - Add production-specific configuration validation: extra variables required when `NODE_ENV=production`, development-only variables forbidden there, and `TRUST_PROXY` at least 1.
 - Add `npm run db:setup`, an idempotent script running `ensureCollections()` and `syncIndexes()` per model, logging the index diff before applying it and, with `--dry-run`, only showing it.
-- Add production HTTP hardening: `helmet` with HSTS, CORS still disabled, and an admin-only `GET /api/v1/admin/debug/ip` diagnostic that proves `trust proxy` is resolving the real client address.
+- Add production HTTP hardening: `helmet` with HSTS and an admin-only `GET /api/v1/admin/debug/ip` diagnostic that proves `trust proxy` is resolving the real client address.
 - Add `npm run smoke -- --url <api>`, a post-deploy check over liveness, readiness, a coin read, the status endpoint and an unauthenticated `/me`, exiting non-zero on failure.
 - Add `docs/runbook.md` covering deploying, rolling back, rotating every secret, and the recovery procedure for each realistic failure.
 - Add the stage's new environment variable `MONGODB_MAX_POOL_SIZE`.
@@ -47,7 +47,7 @@ A consequence worth recording: with no process connecting continuously, the Atla
 - `atlas-setup`: the M0 cluster, its documented limits, the least-privilege database user, network access options and their trade-off, the connection URI parameters, the storage estimate, and the required verification that time-series collections and transactions work on the free tier.
 - `production-config`: the variables additionally required when `NODE_ENV=production`, the development-only variables forbidden there, `TRUST_PROXY >= 1`, and JSON logs at `info` to stdout.
 - `db-setup-script`: `npm run db:setup` — `ensureCollections()`, per-model `syncIndexes()`, the logged diff, the `--dry-run` mode that changes nothing, and the rule that every index lives in a schema.
-- `production-http-security`: HSTS through `helmet`, CORS remaining disabled, the retained rate limits, stack-free error responses, and the admin-only IP diagnostic endpoint.
+- `production-http-security`: HSTS through `helmet`, the retained rate limits, stack-free error responses, and the admin-only IP diagnostic endpoint. The CORS allowlist requirement in this same capability is contributed by the `add-cors` change.
 - `smoke-test`: `npm run smoke -- --url <api>` — its five checks, its exit-code contract, and the tolerated warning for a recently deployed instance reporting stale.
 - `deploy-runbook`: `docs/runbook.md` — deploy, rollback and per-secret rotation procedures, the failure playbooks that apply to this deployment shape, how to run `db:setup` and `seed:coins` against production, and useful diagnostic queries.
 

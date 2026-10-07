@@ -188,7 +188,7 @@ Reglas:
 ### RF-7.6 Seguridad HTTP en producción
 
 - `helmet` con HSTS (Render termina TLS y la app solo se sirve por HTTPS).
-- CORS sigue deshabilitado.
+- CORS se gestiona con una lista de orígenes permitidos (`CORS_ORIGINS`), definida en el change `add-cors`; vacía significa deshabilitado.
 - `trust proxy` = 1, verificado con un endpoint de diagnóstico **solo para admin** (`GET /api/v1/admin/debug/ip`) que devuelve `req.ip` y `req.ips`.
 - Rate limits de las etapas 2 y 3 activos.
 - Errores sin stack (etapa 0).
