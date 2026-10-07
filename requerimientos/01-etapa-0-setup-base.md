@@ -38,7 +38,7 @@ Repositorio vacío. Todo lo que se construya después (worker, endpoints, auth) 
 **No incluye**
 
 - Modelos de dominio, auth, jobs ni deploy.
-- CORS: no hay frontend. CORS es un mecanismo del navegador, así que se deja **deshabilitado** (no se registra el middleware `cors`).
+- CORS: en esta etapa no había frontend, así que quedó **deshabilitado**. Decisión posterior: se agrega una lista de orígenes permitidos (`CORS_ORIGINS`, vacía = deshabilitado) en el change `add-cors`, porque se planea un frontend en otro origen.
 
 ## 5. Requerimientos funcionales
 

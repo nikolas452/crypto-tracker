@@ -8,6 +8,7 @@ import { requestId } from './middlewares/requestId.js';
 import { createRequestLogger } from './middlewares/requestLogger.js';
 import { createErrorHandler } from './middlewares/errorHandler.js';
 import { notFoundHandler } from './middlewares/notFoundHandler.js';
+import { createCors } from './middlewares/cors.js';
 import { createRateLimiter } from './middlewares/rateLimiter.js';
 import { createUserRateLimiter } from './middlewares/userRateLimiter.js';
 import { requireAuth } from './middlewares/requireAuth.js';
@@ -65,6 +66,14 @@ export interface CreateAppDeps {
    * de módulo que ya fue parseado.
    */
   readonly rateLimitConfig?: Pick<Config, 'RATE_LIMIT_MAX' | 'RATE_LIMIT_WINDOW_MIN'>;
+  /**
+   * Override exclusivo para tests de la lista de orígenes permitidos por CORS
+   * (`CORS_ORIGINS`, spec production-http-security). Por defecto, el `config`
+   * real (vacía: CORS deshabilitado). Mismo motivo que `rateLimitConfig`:
+   * permite ejercitar una allowlist concreta sin mutar `process.env` para un
+   * singleton a nivel de módulo que ya fue parseado.
+   */
+  readonly corsConfig?: Pick<Config, 'CORS_ORIGINS'>;
   /**
    * Override exclusivo para tests del presupuesto del limitador de tasa por
    * uid (`USER_RATE_LIMIT_PER_MIN`, spec user-rate-limiting). Por defecto, el
@@ -159,7 +168,9 @@ export interface CreateAppDeps {
  * puerto TCP.
  *
  * Orden de los middlewares (fijo, no reordenar): configuración de trust
- * proxy -> requestId -> logger de requests -> helmet -> parser de body JSON
+ * proxy -> requestId -> logger de requests -> CORS (antes del limitador y de
+ * la autenticación: el preflight no gasta presupuesto ni pide token, y los
+ * errores 401/429 también llevan los headers CORS) -> helmet -> parser de body JSON
  * -> deshabilitar x-powered-by -> rutas de health -> especificación OpenAPI
  * (pública, antes del limitador) -> limitador de tasa
  * global (montado solo en `/api`, así `/health` y `/health/ready` quedan
@@ -219,6 +230,7 @@ export function createApp(deps: CreateAppDeps = {}): Express {
 
   app.use(requestId);
   app.use(createRequestLogger(logger));
+  app.use(createCors(deps.corsConfig ?? config));
   app.use(helmet());
   app.use(express.json({ limit: '100kb' }));
   app.disable('x-powered-by');

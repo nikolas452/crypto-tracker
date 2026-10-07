@@ -9,15 +9,6 @@ The system SHALL configure `helmet` with HTTP Strict Transport Security in produ
 - **WHEN** the API responds in production
 - **THEN** the response includes a `Strict-Transport-Security` header
 
-### Requirement: CORS remains disabled
-
-The system SHALL NOT enable cross-origin resource sharing.
-
-#### Scenario: No CORS headers are emitted
-
-- **WHEN** a cross-origin request reaches the API
-- **THEN** the response carries no `Access-Control-Allow-Origin` header
-
 ### Requirement: Rate limits remain active in production
 
 The system SHALL keep both the global per-IP limiter and the per-user limiter active in production.
