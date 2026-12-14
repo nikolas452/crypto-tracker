@@ -2,14 +2,35 @@ import { Router } from 'express';
 import type { ReadinessCheck } from '../lib/health.js';
 
 /**
- * `GET /health` (liveness, no dependency) and `GET /health/ready`
- * (readiness, runs every check in `readinessChecks`). `/health/ready` is the
- * one endpoint in the API that does NOT use the global error format: deploy
- * platforms read the status code and the body describes each check.
+ * `GET /health` (liveness, sin dependencias) y `GET /health/ready`
+ * (readiness, ejecuta cada chequeo de `readinessChecks`). `/health/ready` es
+ * el único endpoint de la API que NO usa el formato de error global: las
+ * plataformas de despliegue leen el código de estado y el body describe cada
+ * chequeo.
  */
 export function createHealthRouter(readinessChecks: readonly ReadinessCheck[]): Router {
   const router = Router();
 
+  /**
+   * @openapi
+   * /health:
+   *   get:
+   *     tags: [health]
+   *     summary: Chequeo de vida
+   *     description: >-
+   *       Indica que el proceso está vivo; no consulta ninguna dependencia. Está
+   *       fuera del prefijo `/api/v1` y exenta del límite de peticiones.
+   *     security: []
+   *     responses:
+   *       '200':
+   *         description: El proceso está vivo.
+   *         headers:
+   *           X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/HealthLive'
+   */
   router.get('/health', (_req, res) => {
     res.status(200).json({
       status: 'ok',
@@ -18,6 +39,47 @@ export function createHealthRouter(readinessChecks: readonly ReadinessCheck[]): 
     });
   });
 
+  /**
+   * @openapi
+   * /health/ready:
+   *   get:
+   *     tags: [health]
+   *     summary: Chequeo de disponibilidad
+   *     description: >-
+   *       Ejecuta los chequeos de dependencias (base de datos y, si está habilitado,
+   *       CoinGecko). Responde `200` si todos están en `up` y `503` si alguno está
+   *       en `down`. Es la única respuesta de la API que no usa el envoltorio
+   *       `Error`: en ambos casos el cuerpo es `{ status, checks, timestamp }`.
+   *       Está fuera del prefijo `/api/v1` y exenta del límite de peticiones.
+   *     security: []
+   *     responses:
+   *       '200':
+   *         description: Todos los chequeos están en `up`.
+   *         headers:
+   *           X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/HealthReady'
+   *             example:
+   *               status: ready
+   *               checks: { mongo: up }
+   *               timestamp: '2026-01-15T12:00:00.000Z'
+   *       '503':
+   *         description: >-
+   *           Al menos un chequeo está en `down`. El cuerpo no usa el envoltorio
+   *           `Error`.
+   *         headers:
+   *           X-Request-Id: { $ref: '#/components/headers/XRequestId' }
+   *         content:
+   *           application/json:
+   *             schema:
+   *               $ref: '#/components/schemas/HealthReady'
+   *             example:
+   *               status: not_ready
+   *               checks: { mongo: down }
+   *               timestamp: '2026-01-15T12:00:00.000Z'
+   */
   router.get('/health/ready', async (_req, res) => {
     const outcomes = await Promise.allSettled(readinessChecks.map((entry) => entry.check()));
 

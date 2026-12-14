@@ -3,30 +3,41 @@ import { z } from 'zod';
 import {
   AppError,
   ConflictError,
+  FirebaseUnavailableError,
   ForbiddenError,
   InternalError,
   NotFoundError,
   RateLimitedError,
   ServiceUnavailableError,
   TokenExpiredError,
+  TokenRevokedError,
   UnauthenticatedError,
   UnprocessableError,
   UpstreamError,
+  UserDisabledError,
   ValidationError,
   validate,
 } from '../../src/lib/errors.js';
+
+/**
+ * Tests unitarios de la jerarquía `AppError` y del helper `validate()` de
+ * `src/lib/errors.ts`.
+ */
 
 describe('AppError hierarchy', () => {
   it.each([
     [ValidationError, 400, 'VALIDATION_ERROR'],
     [UnauthenticatedError, 401, 'UNAUTHENTICATED'],
     [TokenExpiredError, 401, 'TOKEN_EXPIRED'],
+    [TokenRevokedError, 401, 'TOKEN_REVOKED'],
     [ForbiddenError, 403, 'FORBIDDEN'],
+    [UserDisabledError, 403, 'USER_DISABLED'],
     [NotFoundError, 404, 'NOT_FOUND'],
     [ConflictError, 409, 'CONFLICT'],
     [UnprocessableError, 422, 'UNPROCESSABLE'],
     [RateLimitedError, 429, 'RATE_LIMITED'],
     [UpstreamError, 502, 'UPSTREAM_ERROR'],
+    [FirebaseUnavailableError, 502, 'FIREBASE_UNAVAILABLE'],
     [ServiceUnavailableError, 503, 'SERVICE_UNAVAILABLE'],
     [InternalError, 500, 'INTERNAL_ERROR'],
   ] as const)('%s maps to status %d and code %s', (ErrorClass, status, code) => {

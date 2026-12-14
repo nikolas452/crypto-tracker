@@ -1,20 +1,28 @@
 import type { ZodType } from 'zod';
 
 /**
- * Fixed error-code table (see `requerimientos/00-indice-y-convenciones.md`,
- * section 5.2). Every `AppError` derivative maps 1:1 to one of these codes
- * and its corresponding HTTP status.
+ * Errores de aplicación tipados y su tabla de códigos asociada, usados en
+ * todo el proyecto para producir respuestas HTTP consistentes.
+ */
+
+/**
+ * Tabla fija de códigos de error (ver `requerimientos/00-indice-y-convenciones.md`,
+ * sección 5.2). Cada derivado de `AppError` se mapea 1:1 a uno de estos
+ * códigos y su código de estado HTTP correspondiente.
  */
 export type ErrorCode =
   | 'VALIDATION_ERROR'
   | 'UNAUTHENTICATED'
   | 'TOKEN_EXPIRED'
+  | 'TOKEN_REVOKED'
   | 'FORBIDDEN'
+  | 'USER_DISABLED'
   | 'NOT_FOUND'
   | 'CONFLICT'
   | 'UNPROCESSABLE'
   | 'RATE_LIMITED'
   | 'UPSTREAM_ERROR'
+  | 'FIREBASE_UNAVAILABLE'
   | 'SERVICE_UNAVAILABLE'
   | 'INTERNAL_ERROR';
 
@@ -23,20 +31,29 @@ export interface ErrorDetail {
   readonly message: string;
 }
 
+/**
+ * Forma de `details` en un error de aplicación: o bien la lista de issues de
+ * campo que produce {@link validate}, o bien un objeto arbitrario de una
+ * sola vez (por ejemplo `{ reason: 'LIMIT_REACHED' }` — specs
+ * watchlist-write-api / admin-coin-management), para errores de negocio que
+ * no derivan de la validación de un schema de Zod.
+ */
+export type ErrorDetails = readonly ErrorDetail[] | Record<string, unknown>;
+
 export interface AppErrorOptions {
-  readonly details?: readonly ErrorDetail[];
+  readonly details?: ErrorDetails;
   readonly cause?: unknown;
 }
 
 /**
- * Base class for every known, well-shaped application error. The centralized
- * error handler uses `instanceof AppError` as its single decision point for
- * "is this a known error, or an unexpected one".
+ * Clase base para todo error de aplicación conocido y bien definido. El
+ * manejador de errores centralizado usa `instanceof AppError` como único
+ * punto de decisión para saber si es un error conocido o uno inesperado.
  */
 export class AppError extends Error {
   readonly code: ErrorCode;
   readonly httpStatus: number;
-  readonly details?: readonly ErrorDetail[];
+  readonly details?: ErrorDetails;
 
   constructor(code: ErrorCode, httpStatus: number, message: string, options: AppErrorOptions = {}) {
     super(message, options.cause !== undefined ? { cause: options.cause } : undefined);
@@ -48,8 +65,16 @@ export class AppError extends Error {
   }
 }
 
+export interface ValidationErrorOptions {
+  /** Siempre la lista de issues de campo que produce {@link validate}, nunca el objeto `{ reason }` de un error de negocio. */
+  readonly details?: readonly ErrorDetail[];
+  readonly cause?: unknown;
+}
+
 export class ValidationError extends AppError {
-  constructor(message = 'Datos inválidos', options: AppErrorOptions = {}) {
+  declare readonly details?: readonly ErrorDetail[];
+
+  constructor(message = 'Datos inválidos', options: ValidationErrorOptions = {}) {
     super('VALIDATION_ERROR', 400, message, options);
   }
 }
@@ -66,9 +91,23 @@ export class TokenExpiredError extends AppError {
   }
 }
 
+/** Token válido pero revocado (`auth/id-token-revoked`) — spec token-verification. */
+export class TokenRevokedError extends AppError {
+  constructor(message = 'Token revocado', options: AppErrorOptions = {}) {
+    super('TOKEN_REVOKED', 401, message, options);
+  }
+}
+
 export class ForbiddenError extends AppError {
   constructor(message = 'No tiene permiso', options: AppErrorOptions = {}) {
     super('FORBIDDEN', 403, message, options);
+  }
+}
+
+/** Cuenta de Firebase deshabilitada (`auth/user-disabled`) — spec token-verification. */
+export class UserDisabledError extends AppError {
+  constructor(message = 'Usuario deshabilitado', options: AppErrorOptions = {}) {
+    super('USER_DISABLED', 403, message, options);
   }
 }
 
@@ -102,6 +141,13 @@ export class UpstreamError extends AppError {
   }
 }
 
+/** Firebase inalcanzable durante una verificación de revocación — spec token-verification. */
+export class FirebaseUnavailableError extends AppError {
+  constructor(message = 'Firebase no disponible', options: AppErrorOptions = {}) {
+    super('FIREBASE_UNAVAILABLE', 502, message, options);
+  }
+}
+
 export class ServiceUnavailableError extends AppError {
   constructor(message = 'Servicio no disponible', options: AppErrorOptions = {}) {
     super('SERVICE_UNAVAILABLE', 503, message, options);
@@ -117,9 +163,9 @@ export class InternalError extends AppError {
 export type ValidationSource = 'body' | 'query' | 'params';
 
 /**
- * Runs `schema` against `data`; on failure throws a {@link ValidationError}
- * whose `details` are built from the Zod issues, each `path` prefixed with
- * `source` (e.g. `query.limit`).
+ * Ejecuta `schema` contra `data`; si falla, lanza un {@link ValidationError}
+ * cuyos `details` se construyen a partir de los issues de Zod, con cada
+ * `path` prefijado por `source` (por ejemplo, `query.limit`).
  */
 export function validate<T>(schema: ZodType<T>, data: unknown, source: ValidationSource): T {
   const result = schema.safeParse(data);

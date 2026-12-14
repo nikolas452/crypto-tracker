@@ -1,21 +1,67 @@
 import http from 'node:http';
-import { config } from './config/env.js';
+import mongoose from 'mongoose';
+import { assertCoinGeckoApiKey, assertFirebaseCredentials, config } from './config/env.js';
 import { logger } from './lib/logger.js';
 import { connectDb, disconnectDb } from './db/connect.js';
+import { ensureCollections } from './db/ensureCollections.js';
+import { verifyReplicaSet } from './lib/verifyReplicaSet.js';
 import { createApp } from './app.js';
+import { createAgenda } from './scheduler/agenda.js';
+import { initializeFirebaseAdmin } from './integrations/firebase/admin.js';
+import { createFirebaseTokenVerifier } from './integrations/firebase/tokenVerifier.js';
+import { createCoinGeckoClient } from './integrations/coingecko/coingecko.client.js';
 
 /**
- * Process entrypoint for the API. Reads config, connects the database, only
- * then builds the app and opens the socket, and registers the ordered
- * shutdown sequence. This is the ONLY place in the codebase that calls
- * `listen()`.
+ * Punto de entrada del proceso de la API. Lee la config, conecta la base de
+ * datos, y solo entonces construye la app y abre el socket, y registra la
+ * secuencia ordenada de apagado. Este es el ÚNICO lugar en el código que
+ * llama a `listen()`, y el único lugar que construye el `TokenVerifier` real
+ * — todo lo demás lo recibe inyectado a través de `createApp(deps)`.
  */
 async function main(): Promise<void> {
+  assertFirebaseCredentials(config, logger);
+  // RF-4.8: los endpoints de administración de monedas llaman a CoinGecko
+  // para validar un `coingeckoId`, así que la API también falla rápido si
+  // falta la clave — ya no es una guarda exclusiva del worker/scripts.
+  assertCoinGeckoApiKey(config, logger);
+
   await connectDb(config.MONGODB_URI, config.MONGODB_DB_NAME, logger, {
     isProduction: config.NODE_ENV === 'production',
   });
+  // Spec transactional-mongo: falla rápido si la conexión no soporta
+  // transacciones, antes de que nada más toque la base de datos.
+  await verifyReplicaSet(logger);
+  await ensureCollections(logger);
 
-  const app = createApp({ logger });
+  const db = mongoose.connection.db;
+  if (!db) {
+    logger.fatal('MongoDB connection has no db handle after connectDb(); refusing to start.');
+    process.exit(1);
+    return;
+  }
+
+  // Instancia PRODUCTORA (fase 6, tarea 10.1): la API encola trabajo con
+  // `agenda.now()`/`disable()`/`enable()` pero nunca llama a `start()`, así
+  // que nunca procesa un job dentro de un request (design.md).
+  const jobsAgenda = createAgenda({ db, role: 'producer' });
+  await jobsAgenda.ready;
+
+  const firebaseApp = initializeFirebaseAdmin(config, logger);
+  const tokenVerifier = createFirebaseTokenVerifier(firebaseApp);
+
+  // Único lugar (junto con worker.ts y los scripts) que construye el
+  // cliente real de CoinGecko — todo lo demás lo recibe inyectado a través
+  // de `createApp(deps)` (tarea 1.2).
+  const coingecko = createCoinGeckoClient({
+    baseUrl: config.COINGECKO_BASE_URL,
+    apiKey: config.COINGECKO_API_KEY,
+    timeoutMs: config.COINGECKO_TIMEOUT_MS,
+    maxRetries: config.COINGECKO_MAX_RETRIES,
+    maxIdsPerCall: config.COINGECKO_MAX_IDS_PER_CALL,
+    logger,
+  });
+
+  const app = createApp({ logger, tokenVerifier, coingecko, db, agenda: jobsAgenda });
   const server = http.createServer(app);
 
   server.on('error', (err: NodeJS.ErrnoException) => {

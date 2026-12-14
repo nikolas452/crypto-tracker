@@ -1,8 +1,14 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { Logger } from 'pino';
-import { AppError, type ErrorCode, type ErrorDetail } from '../lib/errors.js';
+import { AppError, type ErrorCode, type ErrorDetails } from '../lib/errors.js';
 import { config, type Config } from '../config/env.js';
 import { readRequestId } from './requestId.js';
+
+/**
+ * Manejador de errores centralizado de Express: traduce cualquier error
+ * lanzado en la cadena de middlewares/rutas a la forma global de respuesta
+ * del proyecto `{ error: { code, message, details?, requestId } }`.
+ */
 
 interface BodyParserLikeError extends Error {
   type?: string;
@@ -35,7 +41,7 @@ function sendError(
   code: ErrorCode,
   message: string,
   requestId: string,
-  details?: readonly ErrorDetail[] | { stack?: string },
+  details?: ErrorDetails | { stack?: string },
 ): void {
   res.status(status).json({
     error: {
@@ -48,13 +54,14 @@ function sendError(
 }
 
 /**
- * Single centralized error-handling middleware (registered last). Maps any
- * error thrown in the chain to the project's global `{ error: { code,
- * message, details?, requestId } }` shape.
+ * Middleware único y centralizado de manejo de errores (se registra al
+ * final). Mapea cualquier error lanzado en la cadena a la forma global del
+ * proyecto `{ error: { code, message, details?, requestId } }`.
  *
- * `nodeEnv` defaults to `config.NODE_ENV` but can be overridden, which is
- * what lets unit tests exercise both the `development` (stack included) and
- * `production` (stack hidden) branches without needing a second process.
+ * `nodeEnv` toma por defecto `config.NODE_ENV` pero se puede sobrescribir,
+ * lo que permite que los tests unitarios ejerciten tanto la rama
+ * `development` (con stack incluido) como la `production` (con stack
+ * oculto) sin necesitar un segundo proceso.
  */
 export function createErrorHandler(logger: Logger, nodeEnv: Config['NODE_ENV'] = config.NODE_ENV) {
   return function errorHandler(
